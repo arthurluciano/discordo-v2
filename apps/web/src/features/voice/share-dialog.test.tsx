@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ShareDialog } from './share-dialog'
 
@@ -30,7 +30,7 @@ describe('ShareDialog', () => {
     )
 
     const { rerender } = render(<ShareDialog open onOpenChange={() => {}} />)
-    expect(screen.getByRole('button', { name: /Transmitir/ })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Transmitir' })).toBeNull() // nothing to share yet
 
     await userEvent.click(screen.getByRole('button', { name: /Janela/ }))
 
@@ -42,10 +42,35 @@ describe('ShareDialog', () => {
         windowAudio: 'window',
       }),
     )
-    expect(screen.getByText(/ninguém está vendo ainda/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Transmitir/ })).toBeEnabled()
+    expect(screen.getByText(/Só você está vendo/)).toBeInTheDocument()
+    expect(screen.getByText('Sem som')).toBeInTheDocument() // the browser gave no audio track
+    expect(screen.getByRole('button', { name: 'Transmitir' })).toBeEnabled()
+
+    // Changing one's mind keeps the preview until another source is picked.
+    await userEvent.click(screen.getByRole('button', { name: 'Trocar fonte' }))
+    expect(screen.getByRole('button', { name: /Tela inteira/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Voltar' }))
+    expect(track.stop).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Transmitir' })).toBeEnabled()
 
     rerender(<ShareDialog open={false} onOpenChange={() => {}} />)
     expect(track.stop).toHaveBeenCalled()
+  })
+
+  it('stops a source picked after the dialog was closed', async () => {
+    const track = fakeTrack()
+    let choose = () => {}
+    const getDisplayMedia = () =>
+      new Promise((resolve) => {
+        choose = () => resolve({ getVideoTracks: () => [track], getAudioTracks: () => [] })
+      })
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getDisplayMedia } })
+
+    const { rerender } = render(<ShareDialog open onOpenChange={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: /Janela/ }))
+    rerender(<ShareDialog open={false} onOpenChange={() => {}} />)
+    choose()
+
+    await waitFor(() => expect(track.stop).toHaveBeenCalled())
   })
 })
