@@ -5,13 +5,14 @@ import { Toggle } from '@/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { rememberEncoder } from '@/lib/media/codecs'
 import { RESOLUTIONS } from '@/lib/media/presets'
-import { encoderDetails, encoderLabel, encoderStats, type EncoderStats } from '@/lib/media/stats'
+import { encoderDetails, encoderLabel, encoderStats } from '@/lib/media/stats'
 import { has, Permission } from '@/lib/permissions'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import { callPermissions, senderStats } from './call'
+import { callPermissions } from './call'
 import { DeviceSettingsDialog } from './device-settings-dialog'
 import { ShareDialog } from './share-dialog'
+import { useTrackStats } from './use-track-stats'
 import { isMuted, useVoice, voice } from './voice-session'
 
 type Icon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
@@ -86,33 +87,6 @@ const ShareButton = () => {
   )
 }
 
-const STATS_INTERVAL_MS = 2_000
-
-/** Polls the encoder of one of our videos while it is being sent. */
-const useEncoderStats = (name: 'screen' | 'camera', active: boolean) => {
-  const [stats, setStats] = useState<EncoderStats | null>(null)
-  useEffect(() => {
-    if (!active) return
-    let previous: EncoderStats | null = null
-    let stopped = false
-    const poll = async () => {
-      const report = await senderStats(name).catch(() => null)
-      if (stopped || !report) return
-      previous = encoderStats(report, previous)
-      setStats(previous)
-    }
-    void poll()
-    const timer = setInterval(() => void poll(), STATS_INTERVAL_MS)
-    return () => {
-      stopped = true
-      clearInterval(timer)
-      setStats(null)
-    }
-  }, [name, active])
-
-  return active ? stats : null
-}
-
 /** "Codificação: GPU (…)" for each video we send; sent resolution, frame rate and bitrate on hover. */
 export const EncoderInfo = ({ className }: { className?: string }) => {
   const v = useVoice((s) => ({
@@ -121,8 +95,8 @@ export const EncoderInfo = ({ className }: { className?: string }) => {
     resolution: s.prefs.screen.resolution,
     fps: s.prefs.screen.fps,
   }))
-  const screen = useEncoderStats('screen', v.screen)
-  const camera = useEncoderStats('camera', v.camera)
+  const screen = useTrackStats(encoderStats, 'screen', v.screen)
+  const camera = useTrackStats(encoderStats, 'camera', v.camera)
   const { resolution, fps } = v
   useEffect(() => {
     if (screen?.codec && screen.hardware !== null)

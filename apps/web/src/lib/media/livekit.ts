@@ -205,7 +205,13 @@ export const createLiveKitTransport = (
       if (p && pub) apply(pub, p)
     },
     handle: () => {},
-    getStats: async (name) => (await published.get(name)?.pub.track?.sender?.getStats()) ?? null,
+    getStats: async (name, userId) => {
+      const track = userId
+        ? room.remoteParticipants.get(userId)?.getTrackPublication(SOURCES[name])?.track
+        : published.get(name)?.pub.track
+
+      return (await track?.getRTCStatsReport()) ?? null
+    },
     close: () => {
       closed = true
       void room.disconnect(false) // the caller owns the local tracks

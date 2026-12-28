@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ComponentType, type RefObject } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useTransform } from 'motion/react'
 import {
+  Activity,
   ArrowLeft,
   Ellipsis,
   Eye,
@@ -29,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Avatar } from '@/design/avatar'
 import { SPRING_SNAP, useTransition } from '@/design/motion'
 import { displayName, useMe, useUser } from '@/features/identity/users'
+import { encoderDetails, encoderLabel, encoderStats, receiverDetails, receiverStats } from '@/lib/media/stats'
 import type { Quality } from '@/lib/media/transport'
 import { has, Permission } from '@/lib/permissions'
 import { useCallers, useStore } from '@/lib/store'
@@ -36,6 +38,7 @@ import { cn } from '@/lib/utils'
 import type { VoiceState } from '@/lib/wire'
 import { callPermissions, watchKey } from './call'
 import { useAudioLevel } from './use-audio-level'
+import { useTrackStats } from './use-track-stats'
 import { ControlsBar } from './voice-controls'
 import { useCallTitle } from './voice-dock'
 import { useVoice, voice } from './voice-session'
@@ -68,7 +71,15 @@ const LAYOUT: Record<Layout, string> = {
   strip: 'aspect-video w-full rounded-lg',
 }
 
-const StageButton = ({ icon: Icon, label, onClick }: { icon: Icon; label: string; onClick: () => void }) => (
+type StageButtonProps = {
+  icon: Icon
+  label: string
+  onClick: () => void
+  /** For a button that turns something on and off. */
+  pressed?: boolean
+}
+
+const StageButton = ({ icon: Icon, label, onClick, pressed }: StageButtonProps) => (
   <Tooltip>
     <TooltipTrigger asChild>
       <Button
@@ -76,7 +87,11 @@ const StageButton = ({ icon: Icon, label, onClick }: { icon: Icon; label: string
         size="icon-sm"
         onClick={onClick}
         aria-label={label}
-        className="border-white/10 bg-black/60 text-white backdrop-blur-sm hover:bg-black/80"
+        aria-pressed={pressed}
+        className={cn(
+          'border-white/10 bg-black/60 text-white backdrop-blur-sm hover:bg-black/80',
+          pressed && 'bg-blurple hover:bg-blurple/80',
+        )}
       >
         <Icon aria-hidden />
       </Button>
@@ -201,6 +216,30 @@ const TileMenu = ({
   )
 }
 
+/** What is being sent (our own video) or received, over the tile. */
+const TileStats = ({ item }: { item: TileItem }) => {
+  const name = item.kind === 'screen' ? 'screen' : 'camera'
+  const sent = useTrackStats(encoderStats, name, item.own)
+  const received = useTrackStats(receiverStats, name, !item.own, item.state.user_id)
+
+  const lines = sent
+    ? [encoderDetails(sent), encoderLabel(sent)]
+    : received
+      ? receiverDetails(received)
+      : ['Sem dados ainda']
+
+  return (
+    <div
+      data-numeric
+      className="pointer-events-none absolute left-2 top-9 z-20 max-w-[calc(100%-1rem)] rounded-md bg-black/75 px-2 py-1 text-[11px] text-white"
+    >
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  )
+}
+
 type TileProps = {
   item: TileItem
   layout: Layout
@@ -208,9 +247,10 @@ type TileProps = {
   onFocus?: (() => void) | undefined
   onWatch: () => void
   options: TileOptions
+  stats: boolean
 }
 
-const Tile = ({ item, layout, speech, onFocus, onWatch, options }: TileProps) => {
+const Tile = ({ item, layout, speech, onFocus, onWatch, options, stats }: TileProps) => {
   const [menu, setMenu] = useState(false)
   const hasMenu = options.volume !== null || options.quality !== null
   const user = useUser(item.state.user_id)
@@ -285,6 +325,8 @@ const Tile = ({ item, layout, speech, onFocus, onWatch, options }: TileProps) =>
           Tela
         </span>
       ) : null}
+
+      {stats && item.video && layout !== 'strip' ? <TileStats item={item} /> : null}
 
       {hasMenu ? <TileMenu name={name} open={menu} onOpenChange={setMenu} {...options} /> : null}
 
@@ -375,6 +417,7 @@ export const VoiceStage = ({ channelId, onBack }: VoiceStageProps) => {
   const stageRef = useRef<HTMLElement>(null)
   const { fullscreen, toggle: toggleFullscreen } = useStageFullscreen(stageRef)
   const [pinned, setPinned] = useState<string | null>(null)
+  const [stats, setStats] = useState(false)
   const ours = v.channelId === channelId
   const inCall = ours && (v.connection === 'connecting' || v.connection === 'connected')
 
@@ -433,6 +476,7 @@ export const VoiceStage = ({ channelId, onBack }: VoiceStageProps) => {
       onWatch={() => watchTile(t, true)}
       onFocus={t.video ? () => setPinned(t.id) : undefined}
       options={optionsOf(t)}
+      stats={stats}
     />
   )
 
@@ -461,6 +505,14 @@ export const VoiceStage = ({ channelId, onBack }: VoiceStageProps) => {
           {focal ? <StageButton icon={LayoutGrid} label="Ver todos em grade" onClick={() => setPinned(null)} /> : null}
           {focal && focal.watched ? (
             <StageButton icon={EyeOff} label="Parar de assistir" onClick={() => watchTile(focal, false)} />
+          ) : null}
+          {tiles.some((t) => t.video) ? (
+            <StageButton
+              icon={Activity}
+              label="Estatísticas do vídeo"
+              pressed={stats}
+              onClick={() => setStats(!stats)}
+            />
           ) : null}
           <StageButton
             icon={fullscreen ? Minimize2 : Maximize2}

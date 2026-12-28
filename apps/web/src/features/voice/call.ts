@@ -567,7 +567,8 @@ export const setVolume = (userId: string, volume: number) => {
   }
 }
 
-/** Sender stats of one of our published videos, for the encoder indicator. */
-export const senderStats = (name: TrackName) => transport?.getStats?.(name) ?? Promise.resolve(null)
+/** WebRTC stats of one of our published tracks, or with `userId` of one we receive from them. */
+export const trackStats = (name: TrackName, userId?: string) =>
+  transport?.getStats?.(name, userId) ?? Promise.resolve(null)
 
 export const dismissError = () => set({ error: null })

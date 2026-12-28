@@ -30,8 +30,9 @@ export interface VoiceTransport {
   subscribe: (userId: string, track: 'camera' | 'screen', on: boolean, quality?: Quality) => void
   /** Call signaling from the gateway (RTC_OFFER, RTC_ANSWER, ...). */
   handle: (event: GatewayEvent) => void
-  /** The sender stats of one of our published tracks (for the encoder indicator); null if not published. Optional. */
-  getStats?: (name: TrackName) => Promise<RTCStatsReport | null>
+  /** The WebRTC stats of one of our published tracks, or with `userId` of one we receive from them; null when there
+   * is no such track. Optional. */
+  getStats?: (name: TrackName, userId?: string) => Promise<RTCStatsReport | null>
   /** Closes the connections. Does not stop the local tracks (the caller owns them) nor leave the call. */
   close: () => void
 }
@@ -55,7 +56,7 @@ const lazy =
       publish: (name, track, encoding) => ready.then((t) => t?.publish(name, track, encoding)),
       subscribe: (...args) => void ready.then((t) => t?.subscribe(...args)),
       handle: (event) => void ready.then((t) => t?.handle(event)),
-      getStats: (name) => ready.then((t) => t?.getStats?.(name) ?? null),
+      getStats: (name, userId) => ready.then((t) => t?.getStats?.(name, userId) ?? null),
       close: () => {
         closed = true
         void ready.then((t) => t?.close())

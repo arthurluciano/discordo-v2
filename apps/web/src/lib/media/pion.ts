@@ -53,6 +53,7 @@ export const createPionTransport = (send: SendOp, events: TransportEvents): Voic
   const publishedWith = new Map<TrackName, string>() // the encoding each video was published with
   let pubQueue = Promise.resolve()
   let subQueue = Promise.resolve()
+  let received: RemoteTrack[] = []
   let onAnswer: ((sdp: string) => void) | null = null
 
   const reportState = () => {
@@ -114,6 +115,7 @@ export const createPionTransport = (send: SendOp, events: TransportEvents): Voic
       const owner = t.mid ? owners.get(t.mid) : undefined
       if (owner) tracks.push({ ...owner, track: t.receiver.track })
     }
+    received = tracks
     events.onRemoteTracks(tracks)
   }
 
@@ -170,7 +172,13 @@ export const createPionTransport = (send: SendOp, events: TransportEvents): Voic
     },
     subscribe: (userId, track, on, quality) =>
       void send('rtc_subscribe', { user_id: userId, track, on, ...(quality ? { quality } : {}) }),
-    getStats: async (name) => (await published.get(name)?.sender.getStats()) ?? null,
+    getStats: async (name, userId) => {
+      if (!userId) return (await published.get(name)?.sender.getStats()) ?? null
+
+      const track = received.find((r) => r.userId === userId && r.name === name)?.track
+
+      return (track && (await sub?.getStats(track))) ?? null
+    },
     handle: (e) => {
       if (closed) return
       if (e.t === 'RTC_ANSWER') {
