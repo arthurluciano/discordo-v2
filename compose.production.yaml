@@ -55,6 +55,18 @@ services:
           node_ip: ${MEDIA_PUBLIC_IP}
         keys:
           ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+        # LiveKit's own list takes H.264 only as Constrained Baseline (42e01f), which Chrome on Windows and macOS encodes
+        # on the CPU. Baseline (42001f) goes to the GPU; viewers decode both.
+        room:
+          enabled_codecs:
+            - mime: audio/opus
+            - mime: audio/red
+            - mime: video/H264
+            - mime: video/H264
+              fmtp_line: level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f
+            - mime: video/VP8
+            - mime: video/VP9
+            - mime: video/AV1
         webhook:
           api_key: ${LIVEKIT_API_KEY}
           urls:

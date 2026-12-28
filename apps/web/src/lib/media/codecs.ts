@@ -17,8 +17,8 @@ const ORDER = Object.keys(CODECS).map((id) => `video/${id}`)
 
 export type Probe = { width: number; height: number; framerate: number; bitrate: number }
 
-// -2: what was measured before VP9/AV1 went out as L1T1 says CPU for GPUs that can encode them.
-const MEASURED_KEY = 'discordo:codec-hardware-2'
+// -3: what was measured before H.264 went out as Baseline says CPU for GPUs that can encode it.
+const MEASURED_KEY = 'discordo:codec-hardware-3'
 
 // shortcut: keyed by height and frame rate only; a window share of odd size misses the screen preset's entry.
 const measuredKey = (mime: string, { height, framerate }: Pick<Probe, 'height' | 'framerate'>) =>
@@ -58,45 +58,25 @@ export const hardwareCodecs = async (probe: Probe): Promise<Set<string>> => {
         if (known) hw.add(contentType)
         return
       }
-      if ((await webCodecsHardware(contentType, probe)) || (await efficient(contentType, probe))) hw.add(contentType)
+      if (await efficient(contentType, probe)) hw.add(contentType)
     }),
   )
 
   return hw
 }
 
-/** WebCodecs codec strings at levels high enough for 4K60, so the level never is what rejects a size. */
-const WEBCODECS: Record<string, string> = {
-  'video/h264': 'avc1.640034',
-  'video/vp8': 'vp8',
-  'video/vp9': 'vp09.00.52.08',
-  'video/av1': 'av01.0.13M.08',
+/** H.264 has to name its profile: on Windows and macOS Chrome encodes Constrained Baseline, what it assumes, on the CPU,
+ * and Baseline, what we send (LiveKit's enabled_codecs), on the GPU. */
+const CONTENT_TYPE: Record<string, string> = {
+  'video/h264': 'video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f',
 }
 
-/** Whether the browser has a hardware encoder for this codec and size. Chrome's WebRTC uses the same GPU encoders,
- * and unlike encodingInfo this asks for them directly (encodingInfo said CPU for every codec on an RTX 4070). */
-const webCodecsHardware = async (mime: string, { width, height, framerate, bitrate }: Probe) => {
-  const codec = WEBCODECS[mime]
-  if (!codec || typeof VideoEncoder === 'undefined') return false
+/** What WebRTC would use: "power efficient" means a hardware encoder. WebCodecs is no guide, it has GPU encoders that
+ * calls do not get (AV1 on Windows). */
+const efficient = async (mime: string, probe: Probe) => {
   try {
-    const { supported } = await VideoEncoder.isConfigSupported({
-      codec,
-      width,
-      height,
-      framerate,
-      bitrate,
-      hardwareAcceleration: 'prefer-hardware',
-    })
-    return supported === true
-  } catch {
-    return false
-  }
-}
-
-/** The WebRTC answer: "power efficient" means a hardware encoder. */
-const efficient = async (contentType: string, probe: Probe) => {
-  try {
-    const info = await navigator.mediaCapabilities?.encodingInfo({ type: 'webrtc', video: { contentType, ...probe } })
+    const video = { contentType: CONTENT_TYPE[mime] ?? mime, ...probe }
+    const info = await navigator.mediaCapabilities?.encodingInfo({ type: 'webrtc', video })
     return Boolean(info?.supported && info.powerEfficient)
   } catch {
     return false // unknown to this browser

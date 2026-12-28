@@ -57,7 +57,7 @@ export const screenEncoding = ({ resolution, fps, codec }: ScreenPreset): Encodi
 })
 
 /** Not 'detail', even for text: with it Chrome refuses to lower the quality of any frame, so a video or a game in the
- * shared screen went out at 3 fps (1080p30, H.264 on the GPU). Still text ends up just as sharp with 'motion'. */
+ * shared screen went out at 3 fps (1080p30, H.264). Still text ends up just as sharp with 'motion'. */
 export const SCREEN_CONTENT_HINT = 'motion'
 
 export const CAMERA_CONSTRAINTS: MediaTrackConstraints = {

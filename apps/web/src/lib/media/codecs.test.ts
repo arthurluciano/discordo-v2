@@ -27,6 +27,17 @@ describe('hardwareCodecs', () => {
     localStorage.clear()
   })
 
+  it('asks about the H.264 profile we send: Chrome has no GPU encoder for the one it assumes', async () => {
+    const encodingInfo = async ({ video }: { video: { contentType: string } }) => ({
+      supported: true,
+      powerEfficient: video.contentType.endsWith('profile-level-id=42001f'),
+    })
+    vi.stubGlobal('navigator', { mediaCapabilities: { encodingInfo } })
+    const probe = { width: 1920, height: 1080, framerate: 30, bitrate: 6e6 }
+    expect(await hardwareCodecs(probe)).toEqual(new Set(['video/h264']))
+    vi.unstubAllGlobals()
+  })
+
   it('says whether the codec sent first is on the GPU', async () => {
     vi.stubGlobal('navigator', {
       mediaCapabilities: { encodingInfo: async () => ({ supported: true, powerEfficient: false }) },
