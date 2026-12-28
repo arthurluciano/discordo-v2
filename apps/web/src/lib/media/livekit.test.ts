@@ -103,6 +103,25 @@ describe('LiveKit publishing', () => {
     )
   })
 
+  it('sends AV1 without SVC layers, which would put it on the CPU', async () => {
+    vi.stubGlobal('RTCRtpSender', { getCapabilities: () => ({ codecs: [{ mimeType: 'video/AV1' }] }) })
+    const { transport, room } = connect()
+
+    await transport.publish('screen', videoTrack(), { maxBitrate: 12_000_000, codec: 'av1' })
+    vi.unstubAllGlobals()
+
+    // No GPU here: a single encode.
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        videoCodec: 'av1',
+        simulcast: true,
+        scalabilityMode: 'L1T1',
+        screenShareSimulcastLayers: [],
+      }),
+    )
+  })
+
   it('stops the copy of a track that could not be published', async () => {
     const { transport, room, onError } = connect()
     const screen = videoTrack()

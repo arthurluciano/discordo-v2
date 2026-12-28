@@ -17,7 +17,8 @@ const ORDER = Object.keys(CODECS).map((id) => `video/${id}`)
 
 export type Probe = { width: number; height: number; framerate: number; bitrate: number }
 
-const MEASURED_KEY = 'discordo:codec-hardware'
+// -2: what was measured before VP9/AV1 went out as L1T1 says CPU for GPUs that can encode them.
+const MEASURED_KEY = 'discordo:codec-hardware-2'
 
 // shortcut: keyed by height and frame rate only; a window share of odd size misses the screen preset's entry.
 const measuredKey = (mime: string, { height, framerate }: Pick<Probe, 'height' | 'framerate'>) =>

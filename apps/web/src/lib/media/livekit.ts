@@ -52,10 +52,19 @@ const publishOptions = async (
   const options: TrackPublishOptions = { source: SOURCES[name] }
   if (name === 'mic' || name === 'screen-audio')
     return encoding ? { ...options, audioPreset: { maxBitrate: encoding.maxBitrate } } : options
-  // VP9/AV1 go out as SVC; LiveKit then also sends a VP8 backup for viewers that cannot decode them.
+  // LiveKit also sends a VP8 backup of VP9/AV1 for viewers that cannot decode them.
   // Simulcast is one encode per layer: on the CPU that makes the whole share stutter, so it sends one.
   const { codec, gpu } = await bestCodec(track, encoding?.maxBitrate, encoding?.codec)
-  const video = { ...options, simulcast: gpu, videoCodec: codec }
+  const video: TrackPublishOptions = { ...options, simulcast: gpu, videoCodec: codec }
+
+  // Left alone, the SDK sends VP9/AV1 in SVC layers (L1T3, L3T3), which Chrome encodes on the CPU: on Windows an NVIDIA
+  // GPU only takes AV1 without them. It obeys L1T1 only with simulcast on, so one encode is simulcast with no extra layer.
+  if (codec === 'vp9' || codec === 'av1') {
+    video.simulcast = true
+    video.scalabilityMode = 'L1T1'
+    if (!gpu) video.screenShareSimulcastLayers = video.videoSimulcastLayers = []
+  }
+
   if (!encoding) return video
   const { codec: _, degradation, ...limits } = encoding
 
