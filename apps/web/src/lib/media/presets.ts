@@ -2,11 +2,11 @@
 import { isCodecChoice, type CodecChoice } from './codecs'
 
 export const RESOLUTIONS = {
-  '480p': { label: '480p', width: 854, height: 480, mbps: 1.5 },
-  '720p': { label: '720p', width: 1280, height: 720, mbps: 3 },
-  '1080p': { label: '1080p', width: 1920, height: 1080, mbps: 6 },
-  '1440p': { label: '1440p', width: 2560, height: 1440, mbps: 10 },
-  '2160p': { label: '4K', width: 3840, height: 2160, mbps: 20 },
+  '480p': { label: '480p', width: 854, height: 480, mbps: 2 },
+  '720p': { label: '720p', width: 1280, height: 720, mbps: 4 },
+  '1080p': { label: '1080p', width: 1920, height: 1080, mbps: 8 },
+  '1440p': { label: '1440p', width: 2560, height: 1440, mbps: 14 },
+  '2160p': { label: '4K', width: 3840, height: 2160, mbps: 25 },
 } as const
 
 export type Resolution = keyof typeof RESOLUTIONS
@@ -38,18 +38,27 @@ export const screenConstraints = ({ resolution, fps }: ScreenPreset): MediaTrack
   }
 }
 
-/** `codec` only matters for video; absent means 'auto'. */
-export type Encoding = { maxBitrate: number; maxFramerate?: number; codec?: CodecChoice }
+/** `codec` only matters for video; absent means 'auto'. `degradation` is what the browser keeps when the network or
+ * the encoder cannot take it all; absent leaves it to the browser. */
+export type Encoding = {
+  maxBitrate: number
+  maxFramerate?: number
+  codec?: CodecChoice
+  degradation?: RTCDegradationPreference
+}
 
 /** 60 fps gets ~1.5x the bitrate of 30 fps at the same resolution. */
 export const screenEncoding = ({ resolution, fps, codec }: ScreenPreset): Encoding => ({
   maxBitrate: Math.round(RESOLUTIONS[resolution].mbps * (fps === 60 ? 1.5 : 1) * 1_000_000),
   maxFramerate: fps,
+  // 30 fps is for text (keeps the resolution), 60 fps for motion (keeps the frame rate).
+  degradation: fps === 60 ? 'maintain-framerate' : 'maintain-resolution',
   ...(codec && codec !== 'auto' ? { codec } : {}),
 })
 
-/** Text stays sharp at 30 fps ('detail' keeps resolution under pressure); 60 fps is for motion (keeps the frame rate). */
-export const screenContentHint = ({ fps }: ScreenPreset) => (fps === 60 ? 'motion' : 'detail')
+/** Not 'detail', even for text: with it Chrome refuses to lower the quality of any frame, so a video or a game in the
+ * shared screen went out at 3 fps (1080p30, H.264 on the GPU). Still text ends up just as sharp with 'motion'. */
+export const SCREEN_CONTENT_HINT = 'motion'
 
 export const CAMERA_CONSTRAINTS: MediaTrackConstraints = {
   width: { ideal: 1280 },

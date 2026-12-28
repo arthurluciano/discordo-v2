@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  isScreenPreset,
-  screenConstraints,
-  screenContentHint,
-  screenEncoding,
-  sendEncodings,
-  updateEncodings,
-} from './presets'
+import { isScreenPreset, screenConstraints, screenEncoding, sendEncodings, updateEncodings } from './presets'
 
 describe('screen presets', () => {
   it('caps capture at the preset', () => {
@@ -18,15 +11,15 @@ describe('screen presets', () => {
   })
 
   it('scales bitrate with resolution and frame rate', () => {
-    expect(screenEncoding({ resolution: '480p', fps: 30 })).toEqual({ maxBitrate: 1_500_000, maxFramerate: 30 })
-    expect(screenEncoding({ resolution: '1080p', fps: 30 }).maxBitrate).toBe(6_000_000)
-    expect(screenEncoding({ resolution: '1080p', fps: 60 })).toEqual({ maxBitrate: 9_000_000, maxFramerate: 60 })
-    expect(screenEncoding({ resolution: '2160p', fps: 60 }).maxBitrate).toBe(30_000_000)
+    expect(screenEncoding({ resolution: '480p', fps: 30 })).toMatchObject({ maxBitrate: 2_000_000, maxFramerate: 30 })
+    expect(screenEncoding({ resolution: '1080p', fps: 30 }).maxBitrate).toBe(8_000_000)
+    expect(screenEncoding({ resolution: '1080p', fps: 60 })).toMatchObject({ maxBitrate: 12_000_000, maxFramerate: 60 })
+    expect(screenEncoding({ resolution: '2160p', fps: 60 }).maxBitrate).toBe(37_500_000)
   })
 
-  it('hints detail at 30 fps and motion at 60', () => {
-    expect(screenContentHint({ resolution: '720p', fps: 30 })).toBe('detail')
-    expect(screenContentHint({ resolution: '720p', fps: 60 })).toBe('motion')
+  it('gives up frames for sharpness at 30 fps, and sharpness for frames at 60', () => {
+    expect(screenEncoding({ resolution: '720p', fps: 30 }).degradation).toBe('maintain-resolution')
+    expect(screenEncoding({ resolution: '720p', fps: 60 }).degradation).toBe('maintain-framerate')
   })
 
   it('validates stored presets', () => {
@@ -43,7 +36,7 @@ describe('simulcast encodings', () => {
   it('sends three layers for 1080p and above', () => {
     expect(sendEncodings({ maxBitrate: 6_000_000, maxFramerate: 30 }, 1080)).toEqual([
       { rid: 'l', scaleResolutionDownBy: 3, maxBitrate: 600_000, maxFramerate: 30 },
-      { rid: 'm', scaleResolutionDownBy: 1.5, maxBitrate: 3_000_000, maxFramerate: 30 },
+      { rid: 'm', scaleResolutionDownBy: 1.5, maxBitrate: 4_000_000, maxFramerate: 30 },
       { rid: 'h', maxBitrate: 6_000_000, maxFramerate: 30 },
     ])
   })
@@ -66,7 +59,7 @@ describe('simulcast encodings', () => {
     const current = sendEncodings({ maxBitrate: 6_000_000, maxFramerate: 30 }, 1080)
     expect(updateEncodings(current, { maxBitrate: 9_000_000, maxFramerate: 60 })).toEqual([
       { rid: 'l', scaleResolutionDownBy: 3, maxBitrate: 600_000, maxFramerate: 60 },
-      { rid: 'm', scaleResolutionDownBy: 1.5, maxBitrate: 3_000_000, maxFramerate: 60 },
+      { rid: 'm', scaleResolutionDownBy: 1.5, maxBitrate: 4_000_000, maxFramerate: 60 },
       { rid: 'h', maxBitrate: 9_000_000, maxFramerate: 60 },
     ])
     expect(updateEncodings([{ active: true }], { maxBitrate: 1 })).toEqual([{ active: true, maxBitrate: 1 }])

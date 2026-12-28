@@ -32,6 +32,7 @@ const applyEncoding = async (sender: RTCRtpSender, encoding: Encoding | undefine
   const params = sender.getParameters()
   if (!params.encodings?.length) return // not negotiated yet: addTransceiver's sendEncodings already has it
   params.encodings = updateEncodings(params.encodings, encoding)
+  if (encoding.degradation) params.degradationPreference = encoding.degradation
   await sender.setParameters(params)
 }
 
@@ -168,7 +169,10 @@ export const createPionTransport = (send: SendOp, events: TransportEvents): Voic
       if (codecs) setCodecs(transceiver, codecs)
       publishedWith.set(name, key)
       published.set(name, transceiver)
-      return negotiate()
+      await negotiate()
+
+      // What addTransceiver cannot take (the degradation preference) goes in once negotiated.
+      return applyEncoding(transceiver.sender, encoding)
     },
     subscribe: (userId, track, on, quality) =>
       void send('rtc_subscribe', { user_id: userId, track, on, ...(quality ? { quality } : {}) }),

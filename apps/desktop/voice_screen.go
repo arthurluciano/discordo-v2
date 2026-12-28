@@ -15,7 +15,8 @@ import (
 	"gonativeui/widget/base"
 )
 
-// voiceResolutions are lib/media/presets.ts's RESOLUTIONS.
+// voiceResolutions are lib/media/presets.ts's RESOLUTIONS, at lower bitrates: a browser slows down on a network that
+// cannot take them, this app sends at a fixed rate.
 var voiceResolutions = [...]struct {
 	label string
 	w, h  int

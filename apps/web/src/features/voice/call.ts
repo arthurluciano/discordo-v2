@@ -16,7 +16,7 @@ import {
   isScreenPreset,
   SCREEN_AUDIO_ENCODING,
   screenConstraints,
-  screenContentHint,
+  SCREEN_CONTENT_HINT,
   screenEncoding,
   type ScreenPreset,
 } from '@/lib/media/presets'
@@ -397,7 +397,7 @@ export const startScreen = async (source: ScreenSource) => {
   }
 
   const preset = call().prefs.screen
-  video.contentHint = screenContentHint(preset)
+  video.contentHint = SCREEN_CONTENT_HINT
 
   // The browser's own "stop sharing" button ends the track.
   video.addEventListener('ended', () => {
@@ -427,7 +427,7 @@ export const switchScreen = async (source: ScreenSource) => {
     return
   }
 
-  video.contentHint = screenContentHint(call().prefs.screen)
+  video.contentHint = SCREEN_CONTENT_HINT
   video.addEventListener('ended', () => {
     if (call().screen === video) void stopScreen()
   })
@@ -467,7 +467,6 @@ export const setScreenPreset = async (screen: ScreenPreset) => {
   if (!video || !transport) return
   try {
     await video.applyConstraints(screenConstraints(screen))
-    video.contentHint = screenContentHint(screen)
     await transport.publish('screen', video, screenEncoding(screen))
   } catch {
     set({ error: 'Não foi possível mudar a qualidade da tela compartilhada.' })

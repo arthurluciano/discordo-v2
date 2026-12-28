@@ -57,9 +57,13 @@ const publishOptions = async (
   const { codec, gpu } = await bestCodec(track, encoding?.maxBitrate, encoding?.codec)
   const video = { ...options, simulcast: gpu, videoCodec: codec }
   if (!encoding) return video
-  const { codec: _, ...limits } = encoding
+  const { codec: _, degradation, ...limits } = encoding
 
-  return { ...video, ...(name === 'camera' ? { videoEncoding: limits } : { screenShareEncoding: limits }) }
+  return {
+    ...video,
+    ...(degradation ? { degradationPreference: degradation } : {}),
+    ...(name === 'camera' ? { videoEncoding: limits } : { screenShareEncoding: limits }),
+  }
 }
 
 const QUALITIES: Record<Quality, VideoQuality> = {

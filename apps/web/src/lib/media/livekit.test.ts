@@ -12,7 +12,7 @@ const { FakeRoom } = vi.hoisted(() => {
     handlers = new Map<string, (...args: unknown[]) => void>()
     remoteParticipants = new Map<string, unknown>()
     localParticipant = {
-      publishTrack: vi.fn(async (track: unknown) => ({ track: { mediaStreamTrack: track } })),
+      publishTrack: vi.fn(async (track: unknown, _options?: unknown) => ({ track: { mediaStreamTrack: track } })),
       unpublishTrack: vi.fn(async () => {}),
     }
     connect = async () => {}
@@ -87,6 +87,20 @@ describe('LiveKit publishing', () => {
     transport.close()
     expect(second!.stop).toHaveBeenCalled()
     expect(screen.stop).not.toHaveBeenCalled()
+  })
+
+  it('says what to give up under pressure, instead of the SDK always giving up frames of a screen', async () => {
+    const { transport, room } = connect()
+
+    await transport.publish('screen', videoTrack(), { maxBitrate: 12_000_000, degradation: 'maintain-framerate' })
+
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        degradationPreference: 'maintain-framerate',
+        screenShareEncoding: { maxBitrate: 12_000_000 },
+      }),
+    )
   })
 
   it('stops the copy of a track that could not be published', async () => {
