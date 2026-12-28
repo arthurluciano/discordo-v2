@@ -88,19 +88,28 @@ func TestWebhook(t *testing.T) {
 	mic := &lkproto.TrackInfo{Sid: "TR_mic", Source: lkproto.TrackSource_MICROPHONE}
 	screen := &lkproto.TrackInfo{Sid: "TR_screen", Source: lkproto.TrackSource_SCREEN_SHARE}
 	room := &lkproto.Room{Name: "room1"}
-	participant := func(tracks ...*lkproto.TrackInfo) *lkproto.ParticipantInfo {
-		return &lkproto.ParticipantInfo{Identity: "user1", Tracks: tracks}
+	sound := &lkproto.TrackInfo{Sid: "TR_sound", Source: lkproto.TrackSource_SCREEN_SHARE_AUDIO}
+	// As LiveKit sends it: never with the participant's tracks.
+	participant := func(sid string) *lkproto.ParticipantInfo {
+		return &lkproto.ParticipantInfo{Sid: sid, Identity: "user1"}
 	}
 	for _, tc := range []struct {
 		ev   *lkproto.WebhookEvent
 		want []string // nil: no update
 	}{
-		// The participant's list may or may not include the track the event is about yet.
-		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant(), Track: mic}, []string{"mic"}},
-		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant(mic, screen), Track: screen}, []string{"mic", "screen"}},
-		{&lkproto.WebhookEvent{Event: "track_unpublished", Room: room, Participant: participant(mic, screen), Track: screen}, []string{"mic"}},
-		{&lkproto.WebhookEvent{Event: "participant_left", Room: room, Participant: participant(mic)}, []string{}},
-		{&lkproto.WebhookEvent{Event: "participant_joined", Room: room, Participant: participant()}, nil},
+		{&lkproto.WebhookEvent{Event: "participant_joined", Room: room, Participant: participant("PA_1")}, nil},
+		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant("PA_1"), Track: mic}, []string{"mic"}},
+		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant("PA_1"), Track: screen}, []string{"mic", "screen"}},
+		// A share's sound must not hide its picture.
+		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant("PA_1"), Track: sound}, []string{"mic", "screen", "screen-audio"}},
+		// Delivered twice.
+		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant("PA_1"), Track: sound}, []string{"mic", "screen", "screen-audio"}},
+		{&lkproto.WebhookEvent{Event: "track_unpublished", Room: room, Participant: participant("PA_1"), Track: screen}, []string{"mic", "screen-audio"}},
+		// Reconnected: what the old connection still reports does not touch the new one.
+		{&lkproto.WebhookEvent{Event: "track_published", Room: room, Participant: participant("PA_2"), Track: screen}, []string{"screen"}},
+		{&lkproto.WebhookEvent{Event: "track_unpublished", Room: room, Participant: participant("PA_1"), Track: mic}, nil},
+		{&lkproto.WebhookEvent{Event: "participant_left", Room: room, Participant: participant("PA_1")}, nil},
+		{&lkproto.WebhookEvent{Event: "participant_left", Room: room, Participant: participant("PA_2")}, []string{}},
 	} {
 		got = nil
 		if code := deliver(t, p, tc.ev, secret); code != http.StatusOK {
@@ -118,7 +127,7 @@ func TestWebhook(t *testing.T) {
 	}
 
 	got = nil
-	ev := &lkproto.WebhookEvent{Event: "participant_left", Room: room, Participant: participant()}
+	ev := &lkproto.WebhookEvent{Event: "participant_left", Room: room, Participant: participant("PA_1")}
 	if code := deliver(t, p, ev, "some-other-secret-that-is-long-enough"); code != http.StatusUnauthorized || got != nil {
 		t.Fatalf("forged webhook: status %d, updates %+v", code, got)
 	}

@@ -8,6 +8,7 @@ import {
   VideoQuality,
   type LocalTrackPublication,
   type RemoteParticipant,
+  type RemoteTrack as RemoteTrackOfRoom,
   type RemoteTrackPublication,
   type TrackPublishOptions,
   type VideoCodec,
@@ -70,6 +71,9 @@ const QUALITIES: Record<Quality, VideoQuality> = {
 
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
+/** `source` is the caller's track, `sent` what goes out: for video, a clone of it. */
+type Published = { pub: LocalTrackPublication; encoding: string; source: MediaStreamTrack; sent: MediaStreamTrack }
+
 export const createLiveKitTransport = (
   _send: SendOp,
   events: TransportEvents,
@@ -79,17 +83,20 @@ export const createLiveKitTransport = (
   // adaptiveStream stays off: the UI renders the raw MediaStreamTracks rather than track.attach(), so LiveKit
   // would think no one is watching and pause the video. Video is subscribed explicitly instead.
   const room = new Room({ adaptiveStream: false, dynacast: true, stopLocalTrackOnUnpublish: false })
-  const published = new Map<TrackName, { pub: LocalTrackPublication; encoding: string }>()
+  const published = new Map<TrackName, Published>()
+  const copies = new Set<MediaStreamTrack>() // the clones being sent: ours to stop, or the capture goes on
   const wants = new Map<string, Quality>() // `${userId}/${name}` of the video we asked for
   let queue = Promise.resolve()
 
-  const emit = () => {
+  /** `gone` is a track just unsubscribed: LiveKit says so while its publication still holds it. */
+  const emit = (gone?: RemoteTrackOfRoom) => {
     if (closed) return
     const tracks: RemoteTrack[] = []
     for (const p of room.remoteParticipants.values()) {
       for (const pub of p.trackPublications.values()) {
         const name = nameOf(pub.source)
-        if (name && pub.track) tracks.push({ userId: p.identity, name, track: pub.track.mediaStreamTrack })
+        if (name && pub.track && pub.track !== gone)
+          tracks.push({ userId: p.identity, name, track: pub.track.mediaStreamTrack })
       }
     }
     events.onRemoteTracks(tracks)
@@ -105,9 +112,9 @@ export const createLiveKitTransport = (
 
   room
     .on(RoomEvent.TrackPublished, apply)
-    .on(RoomEvent.TrackSubscribed, emit)
+    .on(RoomEvent.TrackSubscribed, () => emit())
     .on(RoomEvent.TrackUnsubscribed, emit)
-    .on(RoomEvent.ParticipantDisconnected, emit)
+    .on(RoomEvent.ParticipantDisconnected, () => emit())
     .on(RoomEvent.ConnectionStateChanged, (s) => {
       if (closed) return
       events.onState(
@@ -134,6 +141,10 @@ export const createLiveKitTransport = (
     },
   )
 
+  const stopCopy = (track: MediaStreamTrack) => {
+    if (copies.delete(track)) track.stop()
+  }
+
   const publish = async (name: TrackName, track: MediaStreamTrack | null, encoding?: Encoding) => {
     if (!(await ready) || closed) return
     const local = room.localParticipant
@@ -143,15 +154,36 @@ export const createLiveKitTransport = (
     if (current && (!track || current.encoding !== key)) {
       published.delete(name)
       if (current.pub.track) await local.unpublishTrack(current.pub.track, false)
+      stopCopy(current.sent)
     } else if (current && track) {
-      if (current.pub.track?.mediaStreamTrack !== track) await current.pub.track?.replaceTrack(track, true)
+      if (current.source === track) return
+
+      await current.pub.track?.replaceTrack(track, true)
+      stopCopy(current.sent)
+      published.set(name, { ...current, source: track, sent: track })
       return
     }
-    if (track)
-      published.set(name, {
-        pub: await local.publishTrack(track, await publishOptions(name, track, encoding)),
-        encoding: key,
-      })
+
+    if (!track) return
+
+    // LiveKit knows a publication by its track's ID: publishing the same track again (a new quality) while the server
+    // still has the old one waits in line there and may never be answered. A clone has an ID of its own.
+    const options = await publishOptions(name, track, encoding)
+    const sent = track.kind === 'video' ? track.clone() : track
+
+    if (sent !== track) {
+      sent.contentHint = track.contentHint
+      copies.add(sent)
+    }
+
+    try {
+      if (closed) throw new Error('a chamada terminou')
+
+      published.set(name, { pub: await local.publishTrack(sent, options), encoding: key, source: track, sent })
+    } catch (cause) {
+      stopCopy(sent)
+      throw cause
+    }
   }
 
   return {
@@ -177,6 +209,7 @@ export const createLiveKitTransport = (
     close: () => {
       closed = true
       void room.disconnect(false) // the caller owns the local tracks
+      copies.forEach(stopCopy)
     },
   }
 }

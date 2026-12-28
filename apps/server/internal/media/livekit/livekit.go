@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/livekit/protocol/auth"
@@ -46,6 +48,17 @@ type Provider struct {
 	keys     auth.KeyProvider
 	proxy    http.Handler // to APIURL's signalling, or nil
 	onTracks func(roomID, userID string, tracks []string)
+
+	mu         sync.Mutex
+	publishing map[member]*publisher
+}
+
+type member struct{ roomID, userID string }
+
+// publisher is what one connection of a member publishes, gathered from the webhooks.
+type publisher struct {
+	sid    string // the connection's participant SID: rejoining gets another
+	tracks []*lkproto.TrackInfo
 }
 
 func New(cfg Config) (*Provider, error) {
@@ -65,6 +78,8 @@ func New(cfg Config) (*Provider, error) {
 		proxy:    proxy,
 		keys:     auth.NewSimpleKeyProvider(cfg.APIKey, cfg.APISecret),
 		onTracks: func(string, string, []string) {},
+
+		publishing: map[member]*publisher{},
 	}, nil
 }
 
@@ -119,36 +134,68 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid webhook", http.StatusUnauthorized)
 		return
 	}
-	if roomID, userID, tracks, ok := trackUpdate(ev); ok {
-		p.onTracks(roomID, userID, tracks)
-	}
+	p.track(ev)
 }
 
-// trackUpdate says what the event's participant now publishes, if the event changes that.
-// The event's track is applied on top of the participant's list, which may not reflect it yet.
-func trackUpdate(ev *lkproto.WebhookEvent) (roomID, userID string, tracks []string, ok bool) {
+// track applies an event to what its participant publishes and reports the result. LiveKit's track events carry only
+// that one track (the participant comes with no track list), so the rest has to be remembered here.
+func (p *Provider) track(ev *lkproto.WebhookEvent) {
 	if ev.Room == nil || ev.Participant == nil {
-		return "", "", nil, false
+		return
 	}
-	roomID, userID, tracks = ev.Room.Name, ev.Participant.Identity, []string{}
+
+	// Held through onTracks, so that updates arrive in order.
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	who, sid := member{ev.Room.Name, ev.Participant.Identity}, ev.Participant.Sid
+	pub := p.publishing[who]
+	current := pub != nil && pub.sid == sid
+
+	// LiveKit retries webhooks, so a track may be published twice: it is taken out before it is added.
+	without := func() {
+		pub.tracks = slices.DeleteFunc(pub.tracks, func(t *lkproto.TrackInfo) bool { return t.Sid == ev.Track.GetSid() })
+	}
+
 	switch ev.Event {
+	case webhook.EventTrackPublished:
+		if ev.Track == nil {
+			return
+		}
+
+		if !current {
+			pub = &publisher{sid: sid}
+			p.publishing[who] = pub
+		}
+
+		without()
+		pub.tracks = append(pub.tracks, ev.Track)
+
+	case webhook.EventTrackUnpublished:
+		if !current {
+			return // of a connection already replaced
+		}
+
+		without()
+
 	case webhook.EventParticipantLeft:
-		return roomID, userID, tracks, true
-	case webhook.EventTrackPublished, webhook.EventTrackUnpublished:
+		if !current {
+			return
+		}
+
+		delete(p.publishing, who)
+		pub.tracks = nil
+
 	default:
-		return "", "", nil, false
+		return
 	}
-	changed := ""
-	if ev.Track != nil {
-		changed = ev.Track.Sid
-	}
-	for _, t := range ev.Participant.Tracks {
-		if name, known := sources[t.Source]; known && t.Sid != changed {
-			tracks = append(tracks, name)
+
+	names := []string{}
+	for _, t := range pub.tracks {
+		if name, known := sources[t.Source]; known {
+			names = append(names, name)
 		}
 	}
-	if name, known := sources[ev.Track.GetSource()]; known && ev.Event == webhook.EventTrackPublished {
-		tracks = append(tracks, name)
-	}
-	return roomID, userID, tracks, true
+
+	p.onTracks(who.roomID, who.userID, names)
 }
